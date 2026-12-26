@@ -2,13 +2,13 @@
 Run: python app.py            (uses MQTT broker; start publisher.py separately)
      $env:SOURCE="local"      (PowerShell) -> skip MQTT, backend runs its own sensor node
      $env:MODE="replay"       -> use CPCB dataset instead of live data"""
-import json, os, threading, time
+import json, os, sqlite3, threading, time
 from collections import deque
 from datetime import datetime
 import joblib, pandas as pd
 from flask import Flask, jsonify, render_template, request
 import paho.mqtt.client as mqtt
-from common import (BROKER, PORT, TOPIC, DEFAULT_CITY, CITY_COORDS, FEATURES, CORE,
+from common import (BROKER, PORT, BASE_TOPIC, DEFAULT_CITY, CITY_COORDS, FEATURES, CORE,
                     MODEL_DIR, category, DeltaModel)
 from live_feed import run_cities
 
@@ -24,6 +24,13 @@ last_level = {}        # city -> last alert level
 alerts = deque(maxlen=15)
 state = {"source": "starting", "data_mode": ""}
 WARN, CRIT = 200, 300   # alert thresholds on PREDICTED next-day AQI
+
+nodes = {}             # node_id -> {status, mode, purifier}
+client = None
+NODE_IDS = {c.lower() for c in CITY_COORDS}
+db = sqlite3.connect("smartair.db", check_same_thread=False)
+db.execute("CREATE TABLE IF NOT EXISTS readings(city TEXT, date TEXT, aqi REAL, predicted REAL, "
+           "received TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(city, date))")
 
 def ingest(p):
     """Turn one raw sensor reading into features, predict tomorrow's AQI, raise alerts."""
@@ -49,6 +56,9 @@ def ingest(p):
         rec = {**{k: float(p[k]) for k in CORE}, "AQI": cur, "date": p["date"],
                "ts": datetime.now().strftime("%H:%M:%S"), "city": city,
                "predicted": round(pred, 1)}
+        db.execute("INSERT OR REPLACE INTO readings(city,date,aqi,predicted) VALUES(?,?,?,?)",
+                   (city, p["date"], cur, rec["predicted"]))
+        db.commit()
         state["data_mode"] = p.get("data_mode", "")
         items.append(rec)
         items.sort(key=lambda r: r["date"])
@@ -68,18 +78,53 @@ def run_local_simulator():
     run_cities(cities, ingest, 2.0, fallback_replay=len(cities) == 1)
 
 def start_mqtt():
+    global client
     def on_message(c, u, msg):
-        try: ingest(json.loads(msg.payload))
-        except Exception as e: print("bad payload:", e)
+        try:
+            node, kind = msg.topic.split("/")[-2:]
+            if node not in NODE_IDS:
+                return
+            text = msg.payload.decode()
+            if kind == "data":
+                p = json.loads(text)
+                if p.get("city") in CITY_COORDS: ingest(p)
+                return
+            with lock:
+                n = nodes.setdefault(node, {"status": "unknown", "mode": "auto", "purifier": "OFF"})
+                if kind == "status" and text in ("online", "offline"):
+                    n["status"] = text
+                elif kind == "state":
+                    d = json.loads(text)
+                    if d.get("mode") in ("auto", "on", "off"): n["mode"] = d["mode"]
+                    if d.get("purifier") in ("ON", "OFF"): n["purifier"] = d["purifier"]
+        except Exception as e:
+            print("bad message:", e)
     def on_connect(c, u, flags, rc, props=None):
-        c.subscribe(TOPIC); state["source"] = f"MQTT {BROKER} | {TOPIC}"
+        for kind in ("data", "status", "state"):
+            c.subscribe(f"{BASE_TOPIC}/+/{kind}", qos=1)
+        state["source"] = f"MQTT {BROKER} | {BASE_TOPIC}"
     c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     c.on_connect, c.on_message = on_connect, on_message
     try:
         c.connect(BROKER, PORT, 60); c.loop_start()
+        client = c
     except Exception as e:
         print("MQTT connect failed -> using local simulator:", e)
         run_local_simulator()
+
+@app.route("/api/nodes")
+def api_nodes():
+    with lock:
+        return jsonify(nodes)
+
+@app.route("/api/cmd", methods=["POST"])
+def api_cmd():
+    d = request.get_json(silent=True) or {}
+    node, mode = d.get("node"), d.get("mode")
+    if client is None or node not in NODE_IDS or mode not in ("auto", "on", "off"):
+        return jsonify(ok=False), 400
+    client.publish(f"{BASE_TOPIC}/{node}/cmd", mode, qos=1, retain=True)
+    return jsonify(ok=True)
 
 @app.route("/")
 def index(): return render_template("index.html")
