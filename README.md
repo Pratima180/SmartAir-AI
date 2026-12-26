@@ -1,20 +1,32 @@
-# Development of an Intelligent Air Quality Monitoring and Pollution Prediction System Using IoT and Machine Learning
-Mini project #3
+# Intelligent Air Quality Monitoring and Pollution Prediction Using IoT and ML
+
+An air quality system with simulated IoT nodes, next-day AQI prediction, a live dashboard and two-way device control.
+
+## Dashboard
+
+<img width="1535" height="770" alt="image" src="https://github.com/user-attachments/assets/7fc180c2-5b58-4577-a0b8-7954cfe4e4f2" />
+<img width="1532" height="787" alt="image" src="https://github.com/user-attachments/assets/626aefe2-71ad-42c1-b5c5-c5896986ee37" />
+<img width="1535" height="781" alt="image" src="https://github.com/user-attachments/assets/5025badc-1ba5-4323-a989-2bc7c9888e9e" />
+<img width="1533" height="766" alt="image" src="https://github.com/user-attachments/assets/9ffa4c46-a069-4188-8170-745e2d605d3b" />
+<img width="1535" height="772" alt="image" src="https://github.com/user-attachments/assets/1dfd22ff-102e-434e-9f40-85da88a8808d" />
 
 ## Architecture
-Sensor node (IoT) -> MQTT broker -> Flask backend -> ML model (next-day AQI) -> live dashboard + alerts
+Virtual sensor node -> MQTT broker -> Flask backend -> ML model -> Dashboard and alerts
 
-| Title keyword | Implementation |
-|---|---|
-| IoT | `publisher.py` = sensor node publishing JSON over MQTT (HiveMQ). Hardware-ready: an ESP32 can publish the same JSON to the same topic |
-| Air Quality Monitoring | Real-time dashboard: PM2.5, PM10, NO2, SO2, CO, O3, CPCB AQI + category, trend graph |
-| Pollution Prediction | Next-day AQI forecast (XGBoost / Random Forest / Linear Regression compared against a naive baseline) |
-| Intelligent | Alert engine (Warning > 200, Critical > 300 predicted AQI) + health advice |
+## Features
+- 12 simulated city nodes publishing data over MQTT
+- Online/offline status using MQTT Last Will
+- AUTO/ON/OFF control of a simulated air purifier from the dashboard
+- Edge logic: purifier turns ON above AQI 200 and OFF below 180
+- Next-day AQI prediction with alerts and health advice
+- Readings stored in SQLite
+
+MQTT topics: `smartairai/pratima_2026/<node>/{data,status,state,cmd}`
 
 ## Data
-- **Training:** CPCB city_day.csv (Kaggle, 2015-2020, 26 Indian cities), AQI recomputed with the CPCB sub-index formula.
-- **Live (default):** Open-Meteo Air Quality API (CAMS/Copernicus), free, no key. Acts as a *virtual sensor node*; values are model-based for the city's coordinates, not a physical sensor.
-- **Replay:** CPCB dataset replay (automatic fallback when offline).
+- **Training:** CPCB `city_day.csv` (Kaggle, 2015-2020, 26 Indian cities)
+- **Live:** Open-Meteo Air Quality API (model-based values, not a physical sensor)
+- **Replay:** dataset replay, also used as fallback for a single node
 
 ## Run (Windows PowerShell)
 ```
@@ -22,36 +34,31 @@ python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
 python train.py
+python app.py
 ```
-Demo (2 terminals, both with venv active):
+In a second terminal:
 ```
-python publisher.py --all --interval 2             # 12 IoT sensor nodes (12 cities)
-# or one node only: python publisher.py --city Bhopal --interval 2
-python app.py                                       # backend + dashboard
+venv\Scripts\activate
+python publisher.py --all
 ```
-Open http://127.0.0.1:5001/
+Open http://127.0.0.1:5001
 
-Without internet or broker: `$env:SOURCE="local"; python app.py` (add `$env:CITIES="Bhopal"` for a single city)
-Force dataset replay: `$env:MODE="replay"`
-Live cities: Bhopal, Indore, Delhi, Mumbai, Bengaluru, Chennai, Kolkata, Hyderabad, Lucknow, Patna, Jaipur, Ahmedabad (`common.py` -> CITY_COORDS).
+## Results (time-based test split)
+| Model | MAE | RMSE | R² |
+|---|---|---|---|
+| Baseline (tomorrow = today) | 22.52 | 39.45 | 0.758 |
+| Linear Regression | 22.17 | 36.40 | 0.794 |
+| Random Forest | 22.68 | 37.11 | 0.786 |
+| XGBoost (selected on validation data) | 21.49 | 37.00 | 0.788 |
 
-IMPORTANT: change `TOPIC` in `common.py` to a unique name (public broker is shared).
+Results may vary slightly with library versions.
 
-## Evaluation
-Time-based split (train on past, test on future; no shuffling). Results in `models/metrics.json`, figure in `models/model_evaluation.png`.
+## Limitations
+- Sensors and purifier are simulated.
+- The public MQTT broker has no authentication. Real devices need a private broker with a password and TLS.
+- The model improves on the baseline mainly in RMSE, only slightly in MAE.
 
-## Limitations (write these in the report)
-- Live feed is CAMS model data, not a physical sensor; add real hardware as future scope (ESP32 + PMS5003 + MQ-135).
-- Only 6 pollutants shared by dataset and live feed are used.
-- Daily AQI is noisy; models improve on the naive baseline mainly in RMSE (large errors), not dramatically in MAE.
+## Future Scope
+Add real hardware (ESP32, PMS5003, MQ-135).
 
-Attribution: Air-quality data by Open-Meteo.com (CAMS ENSEMBLE / Copernicus Atmosphere Monitoring Service); CPCB dataset via Kaggle.
-
-## IoT features
-- Topics: `smartairai/pratima_2026/<node>/{data,status,state,cmd}`
-- Online/offline status using MQTT Last Will
-- Two-way control: dashboard sends AUTO/ON/OFF to a simulated purifier
-- Edge logic: the node switches ON above AQI 200 and OFF below 180
-- Readings stored in SQLite
-
-Security note: the public broker has no authentication, so anyone who knows the topic can send commands. Use a private broker with a password and TLS for real devices.
+Attribution: Open-Meteo.com (CAMS / Copernicus), CPCB dataset via Kaggle.
