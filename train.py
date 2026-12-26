@@ -29,6 +29,14 @@ models = {
                             subsample=0.8, colsample_bytree=0.8, objective="reg:absoluteerror",
                             random_state=42, n_jobs=-1)),
 }
+# Choose the model on a validation slice of TRAIN; the test set is used only for reporting
+vcut = train["Date"].sort_values().iloc[int(len(train) * 0.8)]
+fit, val = train[train["Date"] < vcut], train[train["Date"] >= vcut]
+val_mae = {}
+for name, m in models.items():
+    m.fit(fit[FEATURES], fit["AQI_Tomorrow"])
+    val_mae[name] = mean_absolute_error(val["AQI_Tomorrow"], m.predict(val[FEATURES]))
+best = min(val_mae, key=val_mae.get)
 preds = {}
 for name, m in models.items():
     m.fit(Xtr, ytr)
@@ -36,9 +44,7 @@ for name, m in models.items():
     results[name] = score(preds[name])
     print(f"{name:30s} {results[name]}")
 print(f"{'Baseline (tomorrow = today)':30s} {results['Baseline (tomorrow = today)']}")
-
-best = min(models, key=lambda k: results[k]["MAE"])
-print("Best model:", best)
+print("Best model (by validation):", best)
 joblib.dump(models[best], MODEL_DIR / "model.joblib", compress=3)
 
 imp = getattr(models[best], "feature_importances_", None)

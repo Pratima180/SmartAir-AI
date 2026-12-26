@@ -86,4 +86,29 @@ async function metrics(){
  $('mnote').textContent=`Trained on ${m.train_rows} rows before ${m.split_date}; tested on ${m.test_rows} later rows. Best: ${m.best}.`;
 }
 metrics(); tick(); setInterval(tick,2000);
-</script></body></html>
+</script><section style="margin:24px">
+<h3>Device control</h3>
+<table id="nodes" cellpadding="6"></table>
+</section>
+<script>
+async function loadNodes(){
+  const data = await (await fetch('/api/nodes')).json();
+  const t = document.getElementById('nodes');
+  t.replaceChildren();
+  for (const [id, n] of Object.entries(data).sort()) {
+    const row = t.insertRow();
+    for (const v of [id, n.status, 'Purifier ' + n.purifier, 'Mode: ' + n.mode]) row.insertCell().textContent = v;
+    const cell = row.insertCell();
+    for (const m of ['auto','on','off']) {
+      const b = document.createElement('button');
+      b.textContent = m.toUpperCase();
+      b.disabled = n.status !== 'online';
+      b.onclick = () => fetch('/api/cmd', {method:'POST', headers:{'Content-Type':'application/json'},
+                                          body: JSON.stringify({node:id, mode:m})});
+      cell.appendChild(b);
+    }
+  }
+}
+setInterval(loadNodes, 2000); loadNodes();
+</script>
+</body></html>

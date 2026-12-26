@@ -10,7 +10,7 @@ MODEL_DIR = BASE / "models"
 # MQTT (public test broker). Change TOPIC to something unique to you!
 BROKER = os.getenv("MQTT_BROKER", "broker.hivemq.com")
 PORT = int(os.getenv("MQTT_PORT", "1883"))
-TOPIC = os.getenv("MQTT_TOPIC", "smartairai/pratima_2026/node1")
+BASE_TOPIC = os.getenv("MQTT_TOPIC", "smartairai/pratima_2026")
 
 DEFAULT_CITY = os.getenv("CITY", "Bhopal")
 POLLUTANTS = ["PM2.5", "PM10", "NO", "NO2", "NOx", "NH3",

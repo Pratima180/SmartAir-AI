@@ -46,3 +46,12 @@ Time-based split (train on past, test on future; no shuffling). Results in `mode
 - Daily AQI is noisy; models improve on the naive baseline mainly in RMSE (large errors), not dramatically in MAE.
 
 Attribution: Air-quality data by Open-Meteo.com (CAMS ENSEMBLE / Copernicus Atmosphere Monitoring Service); CPCB dataset via Kaggle.
+
+## IoT features
+- Topics: `smartairai/pratima_2026/<node>/{data,status,state,cmd}`
+- Online/offline status using MQTT Last Will
+- Two-way control: dashboard sends AUTO/ON/OFF to a simulated purifier
+- Edge logic: the node switches ON above AQI 200 and OFF below 180
+- Readings stored in SQLite
+
+Security note: the public broker has no authentication, so anyone who knows the topic can send commands. Use a private broker with a password and TLS for real devices.
